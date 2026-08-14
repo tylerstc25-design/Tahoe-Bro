@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>FIELD RTA — Acoustic Analyzer</title>
+<style>
+  :root{
+    --bg:#0b0f0d;
+    --panel:#111712;
+    --panel-line:#1f2b23;
+    --trace:#5cff9d;
+    --trace-dim:#2e6b47;
+    --amber:#ffb454;
+    --red:#ff5c5c;
+    --ink:#c9d6cd;
+    --ink-dim:#6c7d73;
+    --mono: 'SF Mono','Menlo','Consolas',monospace;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:var(--mono);}
+  body{padding:14px 14px 40px;}
+  header{display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--panel-line);padding-bottom:10px;margin-bottom:12px;}
+  header h1{font-size:15px;letter-spacing:2px;margin:0;color:var(--trace);font-weight:600;}
+  header .sub{font-size:10px;color:var(--ink-dim);letter-spacing:1px;}
+  .status{font-size:10px;color:var(--ink-dim);letter-spacing:1px;text-align:right;}
+  .status b{color:var(--amber);}
+
+  .panel{background:var(--panel);border:1px solid var(--panel-line);border-radius:2px;padding:10px;margin-bottom:10px;}
+  .panel-title{font-size:10px;letter-spacing:2px;color:var(--ink-dim);margin-bottom:8px;text-transform:uppercase;}
+
+  #scope{width:100%;height:260px;display:block;background:#080b09;border:1px solid var(--panel-line);}
+
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}
+  button{
+    background:#141d17;border:1px solid var(--panel-line);color:var(--ink);
+    font-family:var(--mono);font-size:11px;letter-spacing:1px;padding:10px 12px;border-radius:2px;
+    flex:1 1 auto;min-width:110px;text-transform:uppercase;
+  }
+  button:active{background:#1c2921;}
+  button.primary{border-color:var(--trace-dim);color:var(--trace);}
+  button.warn{border-color:#5c2b2b;color:var(--red);}
+  button:disabled{opacity:.35;}
+
+  select, input[type=range]{
+    background:#141d17;border:1px solid var(--panel-line);color:var(--ink);
+    font-family:var(--mono);font-size:11px;padding:8px;border-radius:2px;width:100%;
+  }
+  label.field{display:flex;flex-direction:column;gap:4px;font-size:10px;color:var(--ink-dim);letter-spacing:1px;flex:1;min-width:120px;}
+
+  table{width:100%;border-collapse:collapse;font-size:11px;}
+  th{text-align:left;color:var(--ink-dim);font-weight:normal;font-size:9px;letter-spacing:1px;padding:4px 6px;border-bottom:1px solid var(--panel-line);}
+  td{padding:6px 6px;border-bottom:1px solid #16201a;}
+  td.num{color:var(--trace);}
+  td.cut{color:var(--red);}
+  td.boost{color:var(--amber);}
+  .empty{color:var(--ink-dim);font-size:11px;padding:10px 0;}
+
+  .metric-grid{display:flex;gap:10px;flex-wrap:wrap;}
+  .metric{flex:1;min-width:100px;background:#0e140f;border:1px solid var(--panel-line);padding:8px;border-radius:2px;}
+  .metric .v{font-size:20px;color:var(--trace);}
+  .metric .l{font-size:9px;color:var(--ink-dim);letter-spacing:1px;text-transform:uppercase;margin-top:2px;}
+
+  #iterLog{display:flex;gap:4px;align-items:flex-end;height:40px;overflow-x:auto;}
+  .bar{width:14px;background:var(--trace-dim);flex-shrink:0;position:relative;}
+  .bar.latest{background:var(--trace);}
+  .bar span{position:absolute;top:-14px;left:50%;transform:translateX(-50%);font-size:8px;color:var(--ink-dim);}
+
+  .note{font-size:10px;line-height:1.6;color:var(--ink-dim);}
+  .note b{color:var(--ink);}
+  a.dl{color:var(--amber);text-decoration:none;border-bottom:1px dotted var(--amber);}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>FIELD RTA</h1>
+    <div class="sub">real-time analyzer · iphone mic · v1</div>
+  </div>
+  <div class="status" id="status">MIC <b id="micState">OFF</b></div>
+</header>
+
+<div class="panel">
+  <div class="panel-title">Spectrum · 20 Hz – 20 kHz</div>
+  <canvas id="scope"></canvas>
+  <div class="row">
+    <button class="primary" id="btnMic">Start Mic</button>
+    <button id="btnCapture" disabled>Capture Pass</button>
+    <button class="warn" id="btnReset" disabled>Reset Average</button>
+  </div>
+  <div class="row">
+    <label class="field">Smoothing
+      <select id="smoothing">
+        <option value="1">1/1 octave (coarse)</option>
+        <option value="3" selected>1/3 octave (standard)</option>
+        <option value="6">1/6 octave (fine)</option>
+        <option value="0">Off (raw)</option>
+      </select>
+    </label>
+    <label class="field">Hold peaks
+      <select id="holdMode">
+        <option value="off" selected>Off</option>
+        <option value="on">On</option>
+      </select>
+    </label>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-title">Test Signal (play through phone → aux/bluetooth into head unit)</div>
+  <div class="row">
+    <button id="btnPink">Pink Noise</button>
+    <button id="btnSweep">Log Sweep (10s)</button>
+    <button class="warn" id="btnStopSig" disabled>Stop Signal</button>
+  </div>
+  <div class="note" style="margin-top:8px;">Pink noise is the one to use while capturing — steady energy across the band gives the averager something consistent to chew on. The sweep is just for listening to how frequencies step through the cabin by ear.</div>
+</div>
+
+<div class="panel">
+  <div class="panel-title">Convergence — Passes: <span id="passCount">0</span></div>
+  <div class="metric-grid">
+    <div class="metric"><div class="v" id="devRMS">—</div><div class="l">RMS deviation (dB)</div></div>
+    <div class="metric"><div class="v" id="devMax">—</div><div class="l">Worst peak (dB)</div></div>
+    <div class="metric"><div class="v" id="iterCount">0</div><div class="l">Remeasure iterations</div></div>
+  </div>
+  <div style="margin-top:10px;" id="iterLog"></div>
+  <div class="note" style="margin-top:8px;">Each <b>Capture Pass</b> averages into the current curve (reduces mic/room noise). Once you've applied EQ changes on the head unit, hit <b>Log Iteration</b> below to snapshot where you're at and see if the deviation is actually shrinking — that's the "does it keep getting better" signal, since there's no such thing as a truly finished curve with an uncalibrated phone mic.</div>
+  <div class="row">
+    <button id="btnLogIter" disabled>Log Iteration</button>
+    <button id="btnExport" disabled>Export Data (JSON)</button>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-title">EQ Suggestions</div>
+  <table>
+    <thead><tr><th>Freq</th><th>Gain</th><th>Q (approx)</th><th>Type</th></tr></thead>
+    <tbody id="suggestBody"><tr><td colspan="4" class="empty">Capture at least one pass to generate suggestions.</td></tr></tbody>
+  </table>
+  <div class="note" style="margin-top:8px;">Gains are <b>relative</b> — how far each band sits from your own average level, not absolute SPL. That's deliberate: it cancels out most of the iPhone mic's own coloration and the overall volume you happened to be measuring at. Ignore anything the tool flags below ~35 Hz or above ~14 kHz; that's the mic's own rolloff, not your car.</div>
+</div>
+
+<div class="panel">
+  <div class="panel-title">Read Me</div>
+  <div class="note">
+    This measures <b>relative</b> response, not lab-accurate SPL — the iPhone mic has no calibration file loaded, so treat absolute dB numbers as rough. What it's good for: finding peaks/dips relative to your own average (exactly the kind of thing you're chasing with the 55–80 Hz cancellation), and tracking whether repeated EQ passes are actually converging. For anything requiring true calibrated accuracy, a USB measurement mic (UMIK-1) and real REW is still the right tool — this is the version that lives in your pocket and runs off a downloaded file with no install.
+  </div>
+</div>
+
+<script>
+(() => {
+  const FMIN = 20, FMAX = 20000;
+  const canvas = document.getElementById('scope');
+  const ctx = canvas.getContext('2d');
+  let dpr = Math.max(1, window.devicePixelRatio || 1);
+
+  function resize(){
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(260 * dpr);
+    canvas.style.height = '260px';
+  }
+  window.addEventListener('resize', resize);
+
+  // ---- audio graph ----
+  let audioCtx, micStream, sourceNode, analyser;
+  let sigNode = null, sigGain = null;
+  const NPOINTS = 400; // log-spaced points from FMIN..FMAX
+  const logPoints = [];
+  for (let i=0;i<NPOINTS;i++){
+    const t = i/(NPOINTS-1);
+    logPoints.push(FMIN * Math.pow(FMAX/FMIN, t));
+  }
+
+  let avgCurve = null;   // running average, dB per logPoint
+  let passCount = 0;
+  let holdCurve = null;
+  let iterHistory = []; // {rms, max, t}
+
+  function freqToX(f, w){
+    const t = Math.log(f/FMIN)/Math.log(FMAX/FMIN);
+    return t*w;
+  }
+
+  function drawGrid(w,h){
+    ctx.strokeStyle = '#182119';
+    ctx.fillStyle = '#546256';
+    ctx.font = `${10*dpr}px monospace`;
+    ctx.lineWidth = 1*dpr;
+    const marks = [20,50,100,200,500,1000,2000,5000,10000,20000];
+    marks.forEach(f=>{
+      const x = freqToX(f,w);
+      ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,h); ctx.stroke();
+      const label = f>=1000 ? (f/1000)+'k' : f;
+      ctx.fillText(label, x+3*dpr, h-4*dpr);
+    });
+    // dB lines (relative -18 to +18)
+    for(let db=-18; db<=18; db+=6){
+      const y = h/2 - (db/18)*(h/2-10*dpr);
+      ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke();
+      ctx.fillText((db>0?'+':'')+db, 2*dpr, y-2*dpr);
+    }
+  }
+
+  function dbToY(db, h){
+    const clamped = Math.max(-18, Math.min(18, db));
+    return h/2 - (clamped/18)*(h/2-10*dpr);
+  }
+
+  function drawCurve(curve, w, h, color, lineWidth){
+    if(!curve) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth*dpr;
+    ctx.beginPath();
+    const mean = meanOf(curve);
+    curve.forEach((v,i)=>{
+      const f = logPoints[i];
+      const x = freqToX(f,w);
+      const y = dbToY(v-mean, h);
+      if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+  }
+
+  function meanOf(curve){
+    // mean over the usable band only (35Hz-14kHz) to reduce mic rolloff influence
+    let sum=0,n=0;
+    curve.forEach((v,i)=>{
+      const f = logPoints[i];
+      if(f>=35 && f<=14000){ sum+=v; n++; }
+    });
+    return n? sum/n : 0;
+  }
+
+  let liveRaw = null;
+
+  function render(){
+    resize();
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0,0,w,h);
+    drawGrid(w,h);
+
+    if(analyser){
+      const bins = new Float32Array(analyser.frequencyBinCount);
+      analyser.getFloatFrequencyData(bins);
+      const sr = audioCtx.sampleRate;
+      const binHz = sr/analyser.fftSize;
+      // resample to logPoints
+      const raw = logPoints.map(f=>{
+        const idx = Math.round(f/binHz);
+        const clamped = Math.max(0, Math.min(bins.length-1, idx));
+        let v = bins[clamped];
+        if(!isFinite(v)) v = -140;
+        return v;
+      });
+      const smoothed = applySmoothing(raw, parseInt(document.getElementById('smoothing').value,10));
+      liveRaw = smoothed;
+
+      drawCurve(smoothed, w, h, 'rgba(92,255,157,0.55)', 1.3);
+
+      if(document.getElementById('holdMode').value === 'on'){
+        if(!holdCurve) holdCurve = smoothed.slice();
+        else holdCurve = holdCurve.map((v,i)=>Math.max(v, smoothed[i]));
+        drawCurve(holdCurve, w, h, 'rgba(255,180,84,0.6)', 1);
+      } else {
+        holdCurve = null;
+      }
+    }
+
+    if(avgCurve){
+      drawCurve(avgCurve, w, h, '#5cff9d', 2);
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  function applySmoothing(curve, fractionOfOctave){
+    if(!fractionOfOctave) return curve.slice();
+    const out = new Array(curve.length);
+    const span = 1/fractionOfOctave; // octaves each side, roughly
+    for(let i=0;i<curve.length;i++){
+      const f0 = logPoints[i];
+      let sum=0,wsum=0;
+      for(let j=0;j<curve.length;j++){
+        const f1 = logPoints[j];
+        const octDist = Math.abs(Math.log2(f1/f0));
+        if(octDist <= span){
+          const wgt = 1 - (octDist/span);
+          sum += curve[j]*wgt;
+          wsum += wgt;
+        }
+      }
+      out[i] = wsum? sum/wsum : curve[i];
+    }
+    return out;
+  }
+
+  // ---- mic ----
+  document.getElementById('btnMic').addEventListener('click', async ()=>{
+    try{
+      audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false }
+      });
+      sourceNode = audioCtx.createMediaStreamSource(micStream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 16384;
+      analyser.smoothingTimeConstant = 0.6;
+      sourceNode.connect(analyser);
+      document.getElementById('micState').textContent = 'LIVE';
+      document.getElementById('btnCapture').disabled = false;
+      document.getElementById('btnReset').disabled = false;
+      document.getElementById('btnMic').disabled = true;
+      requestAnimationFrame(render);
+    }catch(e){
+      alert('Mic access failed: ' + e.message + '\n\nOn iPhone, Safari needs mic permission — check Settings > Safari > Microphone, or the site permission prompt.');
+    }
+  });
+
+  document.getElementById('btnCapture').addEventListener('click', ()=>{
+    if(!liveRaw) return;
+    if(!avgCurve){
+      avgCurve = liveRaw.slice();
+      passCount = 1;
+    } else {
+      passCount++;
+      avgCurve = avgCurve.map((v,i)=> v + (liveRaw[i]-v)/passCount);
+    }
+    document.getElementById('passCount').textContent = passCount;
+    document.getElementById('btnLogIter').disabled = false;
+    document.getElementById('btnExport').disabled = false;
+    updateSuggestions();
+  });
+
+  document.getElementById('btnReset').addEventListener('click', ()=>{
+    avgCurve = null; passCount = 0;
+    document.getElementById('passCount').textContent = '0';
+    updateSuggestions();
+  });
+
+  // ---- test signals ----
+  function stopSignal(){
+    if(sigNode){ try{sigNode.stop();}catch(e){} sigNode.disconnect(); sigNode=null; }
+    if(sigGain){ sigGain.disconnect(); sigGain=null; }
+    document.getElementById('btnStopSig').disabled = true;
+  }
+
+  document.getElementById('btnPink').addEventListener('click', ()=>{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    stopSignal();
+    const bufferSize = 2*audioCtx.sampleRate;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    // Voss-McCartney pink noise
+    let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+    for(let i=0;i<bufferSize;i++){
+      const white = Math.random()*2-1;
+      b0 = 0.99886*b0 + white*0.0555179;
+      b1 = 0.99332*b1 + white*0.0750759;
+      b2 = 0.96900*b2 + white*0.1538520;
+      b3 = 0.86650*b3 + white*0.3104856;
+      b4 = 0.55000*b4 + white*0.5329522;
+      b5 = -0.7616*b5 - white*0.0168980;
+      const pink = b0+b1+b2+b3+b4+b5+b6+white*0.5362;
+      b6 = white*0.115926;
+      data[i] = pink*0.11;
+    }
+    sigNode = audioCtx.createBufferSource();
+    sigNode.buffer = buffer;
+    sigNode.loop = true;
+    sigGain = audioCtx.createGain();
+    sigGain.gain.value = 0.5;
+    sigNode.connect(sigGain).connect(audioCtx.destination);
+    sigNode.start();
+    document.getElementById('btnStopSig').disabled = false;
+  });
+
+  document.getElementById('btnSweep').addEventListener('click', ()=>{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    stopSignal();
+    sigNode = audioCtx.createOscillator();
+    sigNode.type = 'sine';
+    sigGain = audioCtx.createGain();
+    sigGain.gain.value = 0.5;
+    sigNode.connect(sigGain).connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+    sigNode.frequency.setValueAtTime(20, now);
+    sigNode.frequency.exponentialRampToValueAtTime(20000, now+10);
+    sigNode.start();
+    sigNode.stop(now+10);
+    document.getElementById('btnStopSig').disabled = false;
+    sigNode.onended = ()=>{ document.getElementById('btnStopSig').disabled = true; };
+  });
+
+  document.getElementById('btnStopSig').addEventListener('click', stopSignal);
+
+  // ---- suggestions ----
+  function updateSuggestions(){
+    const body = document.getElementById('suggestBody');
+    if(!avgCurve){
+      body.innerHTML = '<tr><td colspan="4" class="empty">Capture at least one pass to generate suggestions.</td></tr>';
+      document.getElementById('devRMS').textContent = '—';
+      document.getElementById('devMax').textContent = '—';
+      return;
+    }
+    const mean = meanOf(avgCurve);
+    const dev = avgCurve.map((v,i)=> (logPoints[i]>=35 && logPoints[i]<=14000) ? v-mean : 0);
+
+    // RMS + max
+    let sumSq=0,n=0,maxAbs=0;
+    dev.forEach((d,i)=>{
+      if(logPoints[i]>=35 && logPoints[i]<=14000){
+        sumSq += d*d; n++;
+        if(Math.abs(d)>maxAbs) maxAbs = Math.abs(d);
+      }
+    });
+    const rms = n? Math.sqrt(sumSq/n) : 0;
+    document.getElementById('devRMS').textContent = rms.toFixed(1);
+    document.getElementById('devMax').textContent = maxAbs.toFixed(1);
+
+    // cluster regions where |dev| > threshold
+    const threshold = 2.5;
+    const regions = [];
+    let cur = null;
+    for(let i=0;i<dev.length;i++){
+      const f = logPoints[i];
+      const inBand = f>=35 && f<=14000;
+      if(inBand && Math.abs(dev[i])>threshold){
+        const sign = Math.sign(dev[i]);
+        if(cur && cur.sign===sign){
+          cur.end=i;
+          if(Math.abs(dev[i])>Math.abs(cur.peakVal)){ cur.peakVal=dev[i]; cur.peakIdx=i; }
+        } else {
+          if(cur) regions.push(cur);
+          cur = {start:i,end:i,sign,peakVal:dev[i],peakIdx:i};
+        }
+      } else if(cur){
+        regions.push(cur); cur=null;
+      }
+    }
+    if(cur) regions.push(cur);
+
+    if(regions.length===0){
+      body.innerHTML = '<tr><td colspan="4" class="empty">Curve is within ±2.5 dB of its own average across the measured band — nothing significant to flag.</td></tr>';
+      return;
+    }
+
+    regions.sort((a,b)=>Math.abs(b.peakVal)-Math.abs(a.peakVal));
+    body.innerHTML = '';
+    regions.slice(0,8).forEach(r=>{
+      const f0 = logPoints[r.start], f1 = logPoints[r.end];
+      const centerF = logPoints[r.peakIdx];
+      const octaves = Math.max(0.1, Math.log2(f1/f0 || 1.05));
+      let q = 1/octaves;
+      q = Math.max(0.5, Math.min(8, q));
+      const gain = -r.peakVal; // suggested correction
+      const tr = document.createElement('tr');
+      const freqLabel = centerF>=1000 ? (centerF/1000).toFixed(2)+' kHz' : Math.round(centerF)+' Hz';
+      tr.innerHTML = `<td class="num">${freqLabel}</td>
+        <td class="${gain<0?'cut':'boost'}">${gain>0?'+':''}${gain.toFixed(1)} dB</td>
+        <td>${q.toFixed(1)}</td>
+        <td>${r.sign>0?'Peak (cut)':'Dip (boost)'}</td>`;
+      body.appendChild(tr);
+    });
+  }
+
+  // ---- iteration logging ----
+  document.getElementById('btnLogIter').addEventListener('click', ()=>{
+    if(!avgCurve) return;
+    const mean = meanOf(avgCurve);
+    let sumSq=0,n=0;
+    avgCurve.forEach((v,i)=>{
+      const f = logPoints[i];
+      if(f>=35 && f<=14000){ sumSq += (v-mean)*(v-mean); n++; }
+    });
+    const rms = n? Math.sqrt(sumSq/n) : 0;
+    iterHistory.push(rms);
+    document.getElementById('iterCount').textContent = iterHistory.length;
+    renderIterLog();
+    // reset average so the next iteration measures fresh, post-EQ-change response
+    avgCurve = null; passCount = 0;
+    document.getElementById('passCount').textContent = '0';
+  });
+
+  function renderIterLog(){
+    const wrap = document.getElementById('iterLog');
+    wrap.innerHTML = '';
+    const maxVal = Math.max(1, ...iterHistory);
+    iterHistory.forEach((v,i)=>{
+      const bar = document.createElement('div');
+      bar.className = 'bar' + (i===iterHistory.length-1?' latest':'');
+      const heightPx = 6 + (v/maxVal)*30;
+      bar.style.height = heightPx+'px';
+      const lbl = document.createElement('span');
+      lbl.textContent = v.toFixed(1);
+      bar.appendChild(lbl);
+      wrap.appendChild(bar);
+    });
+  }
+
+  // ---- export ----
+  document.getElementById('btnExport').addEventListener('click', ()=>{
+    if(!avgCurve) return;
+    const payload = {
+      timestamp: new Date().toISOString(),
+      passCount,
+      iterationHistoryRMS: iterHistory,
+      curve: logPoints.map((f,i)=>({hz: Math.round(f*10)/10, dB: Math.round(avgCurve[i]*100)/100}))
+    };
+    const blob = new Blob([JSON.stringify(payload,null,2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tahoe-rta-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  resize();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
